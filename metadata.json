@@ -1,0 +1,6 @@
+{
+  "name": "Manto de Silício",
+  "description": "Galeria digital interativa e manifesto audiovisual cyberfunk em torno de um monólito cinético de partículas, raymarching SDF e som reativo.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
