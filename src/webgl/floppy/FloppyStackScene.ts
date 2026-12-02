@@ -13,16 +13,20 @@ import {
 } from './FloppyDiskMesh';
 import { detectWebGLCapabilities } from '../../core/webglSupport';
 
-export interface ProjectedReticle {
-  x: number;
-  y: number;
+export interface ProjectedBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
   visible: boolean;
 }
 
 export interface FloppyStackCallbacks {
   onSelectDisk: (index: number) => void;
   onHoverDisk: (index: number | null) => void;
-  onReticleUpdate?: (pos: ProjectedReticle) => void;
+  onBoundsUpdate?: (bounds: ProjectedBounds) => void;
 }
 
 interface OBB3D {
@@ -31,18 +35,12 @@ interface OBB3D {
   half: [number, number, number];
 }
 
-interface SolvedPose {
+interface TowerPose {
   pos: THREE.Vector3;
   quat: THREE.Quaternion;
+  azimuth: number;
 }
 
-/**
- * Motor Físico SAT OBB extraído diretamente da engenharia do `bizar.ro` (funções Zs, ec, Dc):
- * - Constrói a Oriented Bounding Box (OBB) exata de cada disquete inclinado em 3D.
- * - Executa o Teste do Eixo Separador (SAT) completo em 15 eixos (3 de A + 3 de B + 9 produtos vetoriais).
- * - Deixa cada disquete cair sob gravidade + 10 passos de busca binária até encostar exatamente
- *   sobre os disquetes de baixo sem NENHUMA intersecção de polígonos!
- */
 function buildOBB(pos: THREE.Vector3, quat: THREE.Quaternion, half: [number, number, number]): OBB3D {
   const m = new THREE.Matrix4().makeRotationFromQuaternion(quat);
   const e = m.elements;
@@ -68,20 +66,15 @@ function projectExtent(box: OBB3D, axis: THREE.Vector3): number {
 function obbIntersects(a: OBB3D, b: OBB3D): boolean {
   const delta = b.center.clone().sub(a.center);
   const testAxes: THREE.Vector3[] = [...a.axes, ...b.axes];
-
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) {
       const cross = new THREE.Vector3().crossVectors(a.axes[i], b.axes[j]);
-      if (cross.lengthSq() > 1e-6) {
-        testAxes.push(cross.normalize());
-      }
+      if (cross.lengthSq() > 1e-6) testAxes.push(cross.normalize());
     }
   }
-
   for (const axis of testAxes) {
-    const dist = Math.abs(delta.dot(axis));
-    if (dist > projectExtent(a, axis) + projectExtent(b, axis)) {
-      return false; // Eixo separador encontrado -> ZERO colisão!
+    if (Math.abs(delta.dot(axis)) > projectExtent(a, axis) + projectExtent(b, axis)) {
+      return false;
     }
   }
   return true;
@@ -96,64 +89,72 @@ function verticalProjection(box: OBB3D): number {
 }
 
 /**
- * Soluciona uma torre/pilha orgânica irregular estilo `bizar.ro` (com inclinações 3D reais e
- * contato rígido sub-milimétrico garantido por SAT OBB + busca binária).
+ * Constrói uma TORRE ESCULTURAL CONTÍNUA DE DISQUETES INCLINADOS EM 3D (fiel à captura `09-luis-bizarro-og.jpg`!):
+ * - Usa o algoritmo exato de `bizar.ro`: espiral de ângulo áureo + inclinações dramáticas em 3D (±22°)
+ *   resolvidas com SAT OBB de 15 eixos + busca binária, empilhando 12 disquetes de ponta a ponta da tela
+ *   sem NENHUMA colisão física!
  */
-function solveIrregularPilePoses(
-  indices: number[],
-  baseX: number,
-  baseZ: number,
-  floorY: number
-): Map<number, SolvedPose> {
+function buildHelicalFloppyTower(count: number): TowerPose[] {
   const placed: OBB3D[] = [];
-  const result = new Map<number, SolvedPose>();
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  let topSoFar = floorY;
+  const poses: TowerPose[] = [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~2.39996 rad
+  let topSoFar = -3.6;
 
-  indices.forEach((diskIdx, slot) => {
-    // Semente determinística mas irregular por disco (parece uma pilha real largada na mesa!)
-    const angle = slot * goldenAngle + Math.sin(diskIdx * 2.7 + 0.4) * 0.45;
-    const radius = 0.24 + ((diskIdx * 37) % 10) * 0.028;
-    const px = baseX + Math.cos(angle) * radius;
-    const pz = baseZ + Math.sin(angle) * radius;
+  // Margem extra de 0.04 em cada eixo para folga visual limpa entre as quinas inclinadas
+  const paddedHalf: [number, number, number] = [
+    FLOPPY_HALF_EXTENTS[0] + 0.035,
+    FLOPPY_HALF_EXTENTS[1] + 0.035,
+    FLOPPY_HALF_EXTENTS[2] + 0.035,
+  ];
 
-    // Pequena inclinação 3D realista quando apoiado sobre a quina de outro disquete!
-    const tiltX = slot === 0 ? 0 : Math.sin(diskIdx * 1.9 + slot) * 0.085;
-    const tiltZ = slot === 0 ? 0 : Math.cos(diskIdx * 2.3 - slot) * 0.075;
-    const rotY = -0.45 + Math.sin(diskIdx * 3.1) * 0.65;
+  for (let s = 0; s < count; s++) {
+    const azimuth = s * goldenAngle + Math.sin(s * 1.7) * 0.25;
+    const radius = 0.68 + ((s * 29) % 7) * 0.055;
+    const px = Math.cos(azimuth) * radius;
+    const pz = Math.sin(azimuth) * radius;
 
-    const euler = new THREE.Euler(tiltX, rotY, tiltZ, 'YXZ');
+    // Inclinação 3D dramática estilo `09-luis-bizarro-og.jpg` (mostra faces, etiquetas e obturadores metálicos!)
+    const pitch = 0.34 + Math.sin(s * 2.1) * 0.16;
+    const roll = Math.cos(s * 1.6) * 0.24;
+    const yaw = -azimuth + Math.PI * 0.5;
+
+    const euler = new THREE.Euler(pitch, yaw, roll, 'YXZ');
     const quat = new THREE.Quaternion().setFromEuler(euler);
 
     const collidesAtY = (y: number): boolean => {
-      const candidate = buildOBB(new THREE.Vector3(px, y, pz), quat, FLOPPY_HALF_EXTENTS);
-      if (y - verticalProjection(candidate) < floorY) return true;
+      const candidate = buildOBB(new THREE.Vector3(px, y, pz), quat, paddedHalf);
+      if (s === 0) return y < -2.8;
       return placed.some((other) => obbIntersects(candidate, other));
     };
 
-    // Desce do topo em passos de 0.02 até tocar o chão ou o disquete de baixo
-    let highY = topSoFar + 0.65;
-    while (!collidesAtY(highY - 0.02) && highY > floorY - 1) {
-      highY -= 0.02;
+    let highY = topSoFar + 1.4;
+    while (!collidesAtY(highY - 0.025) && highY > -3.5) {
+      highY -= 0.025;
     }
-    let lowY = highY - 0.02;
+    let lowY = highY - 0.025;
 
-    // 10 iterações de busca binária para repouso físico exato sem interpenetração!
     for (let iter = 0; iter < 10; iter++) {
       const mid = (lowY + highY) * 0.5;
       if (collidesAtY(mid)) lowY = mid;
       else highY = mid;
     }
 
-    const finalPos = new THREE.Vector3(px, highY + 0.004, pz);
-    const finalBox = buildOBB(finalPos, quat, FLOPPY_HALF_EXTENTS);
-    placed.push(finalBox);
-    topSoFar = Math.max(topSoFar, finalPos.y + verticalProjection(finalBox));
+    const pos = new THREE.Vector3(px, highY + 0.01, pz);
+    const box = buildOBB(pos, quat, paddedHalf);
+    placed.push(box);
+    topSoFar = Math.max(topSoFar, pos.y + verticalProjection(box));
+    poses.push({ pos, quat, azimuth });
+  }
 
-    result.set(diskIdx, { pos: finalPos, quat });
-  });
+  // Centraliza verticalmente a torre em torno de Y = 0
+  const minY = Math.min(...poses.map((p) => p.pos.y));
+  const maxY = Math.max(...poses.map((p) => p.pos.y));
+  const midY = (minY + maxY) * 0.5;
+  for (const p of poses) {
+    p.pos.y -= midY;
+  }
 
-  return result;
+  return poses;
 }
 
 export class FloppyStackScene {
@@ -161,9 +162,10 @@ export class FloppyStackScene {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private envTexture: THREE.Texture | null = null;
-  private stageGroup = new THREE.Group();
+  private towerGroup = new THREE.Group();
 
   private units: FloppyDiskUnit[] = [];
+  private towerPoses: TowerPose[] = [];
   private sharedMaps: {
     brushedSteel: THREE.CanvasTexture;
     absBump: THREE.CanvasTexture;
@@ -180,13 +182,14 @@ export class FloppyStackScene {
   private dragStartX = 0;
   private dragStartY = 0;
   private pressDist = 0;
-  private userSpin = 0;
-  private spinVelocity = 0;
+  private towerSpin = 0;
+  private targetTowerSpin = 0;
+  private cameraY = 0;
+  private targetCameraY = 0;
 
-  private activeIndex = 0;
-  private hoveredIndex: number | null = null;
-  private cachedPilePoses = new Map<number, SolvedPose>();
-  private lastSolvedKey = '';
+  private activeUnitIndex = 4; // Começa no meio da torre escultural!
+  private hoveredUnitIndex: number | null = null;
+  private pullOutAmounts: number[] = [];
 
   private isVisible = true;
   private rafId: number | null = null;
@@ -194,7 +197,7 @@ export class FloppyStackScene {
   private observer: IntersectionObserver | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private callbacks: FloppyStackCallbacks;
-  private tempProj = new THREE.Vector3();
+  private cornerVec = new THREE.Vector3();
 
   constructor(callbacks: FloppyStackCallbacks) {
     this.callbacks = callbacks;
@@ -225,8 +228,9 @@ export class FloppyStackScene {
       return false;
     }
 
+    // Chiaroscuro cinematográfico inspirado em `09-luis-bizarro-og.jpg`
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 1.15;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0x000000, 0);
@@ -234,41 +238,25 @@ export class FloppyStackScene {
     this.scene = new THREE.Scene();
     this.envTexture = createDarkStudioEnvironment(this.renderer);
     this.scene.environment = this.envTexture;
-    this.scene.add(this.stageGroup);
+    this.scene.add(this.towerGroup);
 
-    // Câmera enquadrada de modo que os disquetes fiquem 100% na zona central-esquerda (sem invadir o texto da direita!)
-    this.camera = new THREE.PerspectiveCamera(27, 1, 0.1, 50);
-    this.camera.position.set(0.0, 6.2, 11.4);
-    this.camera.lookAt(0.2, 0.15, 0.0);
+    this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+    this.camera.position.set(0, 0, 11.8);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
-    keyLight.position.set(-3.5, 9.5, 6.5);
+    // Iluminação dramática de contra-luz (recorta quinas de plástico e faz o metal brilhar no escuro!)
+    const keyLight = new THREE.DirectionalLight(0xf6f8ff, 2.35);
+    keyLight.position.set(-4.5, 6.5, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 26;
-    keyLight.shadow.camera.left = -7;
-    keyLight.shadow.camera.right = 7;
-    keyLight.shadow.camera.top = 7;
-    keyLight.shadow.camera.bottom = -7;
-    keyLight.shadow.bias = -0.0004;
     this.scene.add(keyLight);
 
-    const rimCopper = new THREE.SpotLight(0xff7434, 24, 24, Math.PI * 0.4, 0.65, 1.2);
-    rimCopper.position.set(6.8, 4.2, -4.8);
-    this.scene.add(rimCopper);
+    const rimWarm = new THREE.SpotLight(0xff7434, 28, 25, Math.PI * 0.42, 0.65, 1.2);
+    rimWarm.position.set(6.5, 4.0, -4.5);
+    this.scene.add(rimWarm);
 
-    const coolRim = new THREE.DirectionalLight(0x7dd3fc, 1.25);
-    coolRim.position.set(-7.0, 3.8, -1.2);
-    this.scene.add(coolRim);
-
-    const shadowCatcherGeo = new THREE.PlaneGeometry(26, 26);
-    shadowCatcherGeo.rotateX(-Math.PI / 2);
-    const shadowCatcherMat = new THREE.ShadowMaterial({ opacity: 0.56 });
-    const shadowCatcher = new THREE.Mesh(shadowCatcherGeo, shadowCatcherMat);
-    shadowCatcher.position.y = -1.52;
-    shadowCatcher.receiveShadow = true;
-    this.stageGroup.add(shadowCatcher);
+    const rimCyan = new THREE.SpotLight(0x5ec8ff, 20, 25, Math.PI * 0.42, 0.65, 1.2);
+    rimCyan.position.set(-6.5, -2.5, -3.5);
+    this.scene.add(rimCyan);
 
     this.sharedMaps = {
       brushedSteel: createBrushedSteelTexture(),
@@ -276,13 +264,24 @@ export class FloppyStackScene {
       platterTex: createMagneticPlatterTexture(),
     };
 
-    this.units = disks.map((disk, idx) => {
-      const unit = createFloppyDiskUnit(disk, idx, this.sharedMaps!);
-      this.stageGroup.add(unit.group);
-      return unit;
-    });
+    // Torre alta de 10 disquetes (cobrindo toda a altura da tela como no bizar.ro!)
+    const TOWER_COUNT = 10;
+    this.towerPoses = buildHelicalFloppyTower(TOWER_COUNT);
+    this.pullOutAmounts = new Array(TOWER_COUNT).fill(0);
 
-    this.recomputePilePhysics(true);
+    for (let uIdx = 0; uIdx < TOWER_COUNT; uIdx++) {
+      const projIdx = uIdx % disks.length;
+      const unit = createFloppyDiskUnit(disks[projIdx], projIdx, this.sharedMaps);
+      unit.hitTarget.userData = { unitIndex: uIdx, projectIndex: projIdx };
+      const pose = this.towerPoses[uIdx];
+      unit.group.position.copy(pose.pos);
+      unit.group.quaternion.copy(pose.quat);
+      this.towerGroup.add(unit.group);
+      this.units.push(unit);
+    }
+
+    // Foca inicialmente o disquete central do projeto 0 (uIdx = 6 -> 6 % 6 = 0, bem no centro da torre!)
+    this.focusProject(0, true);
     this.handleResize();
 
     canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -310,69 +309,38 @@ export class FloppyStackScene {
     return true;
   }
 
-  private recomputePilePhysics(snapImmediately = false): void {
-    const isDesktop = window.innerWidth >= 1024;
-    const key = `${this.activeIndex}-${isDesktop ? 'd' : 'm'}`;
-    if (key === this.lastSolvedKey && !snapImmediately) return;
-    this.lastSolvedKey = key;
+  public setActiveIndex(projectIndex: number): void {
+    this.focusProject(projectIndex, false);
+  }
 
-    // Pilha irregular à esquerda (x = -2.85) e disco inspecionado ao centro (x = +0.15, z = 1.05)
-    // mantendo proporção elegante sem jamais tocar o título no topo-esquerdo nem a coluna da direita!
-    const pileBaseX = isDesktop ? -3.25 : -1.05;
-    const pileBaseZ = isDesktop ? -0.45 : -1.45;
-    const floorY = -1.52;
+  private focusProject(projectIndex: number, immediate: boolean): void {
+    const clampedProj = ((projectIndex % 6) + 6) % 6;
 
-    const pileIndices: number[] = [];
-    for (let i = this.units.length - 1; i >= 0; i--) {
-      if (i !== this.activeIndex) pileIndices.push(i);
-    }
-
-    this.cachedPilePoses = solveIrregularPilePoses(pileIndices, pileBaseX, pileBaseZ, floorY);
-
-    if (snapImmediately) {
-      const inspectPos = this.getInspectTargetPos(isDesktop, 0);
-      const inspectQuat = this.getInspectTargetQuat();
-      for (let i = 0; i < this.units.length; i++) {
-        const u = this.units[i];
-        if (i === this.activeIndex) {
-          u.group.position.copy(inspectPos);
-          u.group.quaternion.copy(inspectQuat);
-        } else {
-          const solved = this.cachedPilePoses.get(i);
-          if (solved) {
-            u.group.position.copy(solved.pos);
-            u.group.quaternion.copy(solved.quat);
-          }
-        }
+    // Escolhe a instância mais central da torre correspondente a este projeto (uIdx entre 2 e 7)
+    let bestUnit = clampedProj;
+    for (let u = 2; u < this.units.length - 1; u++) {
+      if (u % 6 === clampedProj) {
+        bestUnit = u;
+        break;
       }
     }
-  }
+    this.activeUnitIndex = bestUnit;
 
-  private getInspectTargetPos(isDesktop: boolean, timeMs: number): THREE.Vector3 {
-    const bob = Math.sin(timeMs * 0.0018) * 0.035;
-    return new THREE.Vector3(
-      isDesktop ? 0.62 : 0.0,
-      (isDesktop ? 0.25 : 0.85) + bob,
-      isDesktop ? 0.95 : 1.15
-    );
-  }
+    const pose = this.towerPoses[bestUnit];
+    if (!pose) return;
 
-  private getInspectTargetQuat(): THREE.Quaternion {
-    const euler = new THREE.Euler(
-      0.66,
-      -0.16 + this.userSpin + this.smoothParallax.x * 0.16,
-      0.03 - this.smoothParallax.x * 0.04,
-      'YXZ'
-    );
-    return new THREE.Quaternion().setFromEuler(euler);
-  }
+    // Gira a torre suavemente para trazer a face e o obturador deste disquete de frente para a lente!
+    const desiredSpin = pose.azimuth - Math.PI * 0.42;
+    const diff =
+      (((desiredSpin - this.targetTowerSpin) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) -
+      Math.PI;
 
-  public setActiveIndex(index: number): void {
-    const next = Math.max(0, Math.min(this.units.length - 1, index));
-    if (next !== this.activeIndex) {
-      this.activeIndex = next;
-      this.userSpin = 0;
-      this.recomputePilePhysics(false);
+    this.targetTowerSpin += diff;
+    this.targetCameraY = pose.pos.y;
+
+    if (immediate) {
+      this.towerSpin = this.targetTowerSpin;
+      this.cameraY = this.targetCameraY;
     }
   }
 
@@ -387,7 +355,6 @@ export class FloppyStackScene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.recomputePilePhysics(false);
   }
 
   private handlePointerDown = (e: PointerEvent) => {
@@ -411,9 +378,12 @@ export class FloppyStackScene {
       const dx = e.clientX - this.dragStartX;
       const dy = e.clientY - this.dragStartY;
       this.pressDist += Math.hypot(dx, dy);
-      const deltaAngle = (dx / Math.max(rect.width, 1)) * 3.4;
-      this.userSpin += deltaAngle;
-      this.spinVelocity = deltaAngle * 14;
+      this.targetTowerSpin += (dx / Math.max(rect.width, 1)) * 3.8;
+      this.targetCameraY = THREE.MathUtils.clamp(
+        this.targetCameraY + (dy / Math.max(rect.height, 1)) * 3.2,
+        -3.2,
+        3.2
+      );
       this.dragStartX = e.clientX;
       this.dragStartY = e.clientY;
       return;
@@ -424,7 +394,7 @@ export class FloppyStackScene {
     const nx = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
     const ny = -((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
     this.pointerNdc.set(nx, ny);
-    this.targetParallax.set(nx * 0.45, ny * 0.28);
+    this.targetParallax.set(nx * 0.45, ny * 0.3);
 
     if (this.camera) {
       this.raycaster.setFromCamera(this.pointerNdc, this.camera);
@@ -432,11 +402,11 @@ export class FloppyStackScene {
         this.units.map((u) => u.hitTarget),
         false
       );
-      const nextHover = hits.length > 0 ? (hits[0].object.userData.diskIndex as number) : null;
-      if (nextHover !== this.hoveredIndex) {
-        this.hoveredIndex = nextHover;
+      const nextHover = hits.length > 0 ? (hits[0].object.userData.unitIndex as number) : null;
+      if (nextHover !== this.hoveredUnitIndex) {
+        this.hoveredUnitIndex = nextHover;
         this.renderer.domElement.style.cursor = nextHover !== null ? 'pointer' : 'grab';
-        this.callbacks.onHoverDisk(nextHover);
+        this.callbacks.onHoverDisk(nextHover !== null ? nextHover % 6 : null);
       }
     }
   };
@@ -445,19 +415,21 @@ export class FloppyStackScene {
     if (!this.isDragging) return;
     this.isDragging = false;
     if (this.renderer) {
-      this.renderer.domElement.style.cursor = this.hoveredIndex !== null ? 'pointer' : 'grab';
+      this.renderer.domElement.style.cursor = this.hoveredUnitIndex !== null ? 'pointer' : 'grab';
     }
-    if (this.pressDist < 6 && this.hoveredIndex !== null) {
-      this.setActiveIndex(this.hoveredIndex);
-      this.callbacks.onSelectDisk(this.hoveredIndex);
+    if (this.pressDist < 6 && this.hoveredUnitIndex !== null) {
+      const projIdx = this.hoveredUnitIndex % 6;
+      this.activeUnitIndex = this.hoveredUnitIndex;
+      this.focusProject(projIdx, false);
+      this.callbacks.onSelectDisk(projIdx);
     }
   };
 
   private handlePointerLeave = () => {
     if (!this.isDragging) {
       this.targetParallax.set(0, 0);
-      if (this.hoveredIndex !== null) {
-        this.hoveredIndex = null;
+      if (this.hoveredUnitIndex !== null) {
+        this.hoveredUnitIndex = null;
         this.callbacks.onHoverDisk(null);
       }
     }
@@ -472,86 +444,85 @@ export class FloppyStackScene {
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
-    if (!this.isDragging) {
-      this.userSpin += this.spinVelocity * dt;
-      this.spinVelocity *= Math.exp(-4.5 * dt);
-    }
-
-    this.recomputePilePhysics(false);
-
-    const camLerp = 1 - Math.exp(-4.2 * dt);
-    this.smoothParallax.lerp(this.targetParallax, camLerp);
+    const smooth = 1 - Math.exp(-5.2 * dt);
+    this.towerSpin = THREE.MathUtils.lerp(this.towerSpin, this.targetTowerSpin, smooth);
+    this.cameraY = THREE.MathUtils.lerp(this.cameraY, this.targetCameraY, smooth);
+    this.smoothParallax.lerp(this.targetParallax, 1 - Math.exp(-4.0 * dt));
 
     const isDesktop = window.innerWidth >= 1024;
-    this.camera.position.set(
-      (isDesktop ? 0.65 : 0.0) + this.smoothParallax.x,
-      (isDesktop ? 6.6 : 7.4) + this.smoothParallax.y * 0.45,
-      isDesktop ? 13.2 : 14.2
-    );
-    this.camera.lookAt(isDesktop ? 0.55 : 0.0, -0.05, 0.0);
+    // Desloca levemente a câmera para a direita (`+0.85`) para que a torre escultural fique no centro-esquerda
+    // e deixe espaço limpo à direita para o card flutuante do tracker!
+    this.towerGroup.rotation.y = this.towerSpin + now * 0.00005;
 
-    const posLerp = 1 - Math.exp(-6.5 * dt);
-    const inspectPos = this.getInspectTargetPos(isDesktop, now);
-    const inspectQuat = this.getInspectTargetQuat();
+    this.camera.position.set(
+      (isDesktop ? 0.95 : 0.0) + this.smoothParallax.x,
+      this.cameraY + 0.55 + this.smoothParallax.y * 0.4,
+      isDesktop ? 10.6 : 12.2
+    );
+    this.camera.lookAt(isDesktop ? 0.85 : 0.0, this.cameraY - 0.1, 0.0);
 
     for (let i = 0; i < this.units.length; i++) {
       const unit = this.units[i];
-      const isActive = i === this.activeIndex;
-      const isHovered = i === this.hoveredIndex;
+      const basePose = this.towerPoses[i];
+      const isFocused = i === this.activeUnitIndex;
+      const isHovered = i === this.hoveredUnitIndex;
 
-      if (isActive) {
-        const horizDist = Math.hypot(
-          unit.group.position.x - inspectPos.x,
-          unit.group.position.z - inspectPos.z
-        );
-        const arcY = horizDist > 0.3 ? Math.min(0.9, horizDist * 0.28) : 0;
-        const targetWithArc = inspectPos.clone();
-        targetWithArc.y += arcY;
+      // Desliza sutilmente para fora ao longo do vetor radial da torre (sem colidir com vizinhos!)
+      const targetPull = isFocused ? 0.58 : isHovered ? 0.25 : 0.0;
+      this.pullOutAmounts[i] = THREE.MathUtils.lerp(this.pullOutAmounts[i], targetPull, smooth);
 
-        unit.group.position.lerp(targetWithArc, posLerp);
-        unit.group.quaternion.slerp(inspectQuat, posLerp);
-      } else {
-        const solved = this.cachedPilePoses.get(i);
-        if (solved) {
-          const target = solved.pos.clone();
-          if (isHovered) {
-            target.z += 0.26;
-            target.x += 0.12;
-          }
-          const horizDist = Math.hypot(
-            unit.group.position.x - target.x,
-            unit.group.position.z - target.z
-          );
-          if (horizDist > 0.35) target.y += Math.min(0.85, horizDist * 0.25);
+      const radialX = Math.cos(basePose.azimuth) * this.pullOutAmounts[i];
+      const radialZ = Math.sin(basePose.azimuth) * this.pullOutAmounts[i];
 
-          unit.group.position.lerp(target, posLerp);
-          unit.group.quaternion.slerp(solved.quat, posLerp);
-        }
-      }
+      unit.group.position.set(
+        basePose.pos.x + radialX,
+        basePose.pos.y,
+        basePose.pos.z + radialZ
+      );
 
-      const targetOpen = isActive ? 1.0 : isHovered ? 0.38 : 0.0;
-      unit.shutterOpen = THREE.MathUtils.lerp(unit.shutterOpen, targetOpen, 1 - Math.exp(-8.5 * dt));
+      // Abre o obturador de aço inox escovado do disquete em foco!
+      const shutterTarget = isFocused ? 1.0 : isHovered ? 0.45 : 0.0;
+      unit.shutterOpen = THREE.MathUtils.lerp(unit.shutterOpen, shutterTarget, 1 - Math.exp(-8.5 * dt));
       unit.shutterGroup.position.x = -0.02 - unit.shutterOpen * 0.50;
 
       if (unit.shutterOpen > 0.05) {
-        unit.platterGroup.rotation.y += dt * 1.85 * unit.shutterOpen;
+        unit.platterGroup.rotation.y += dt * 1.9 * unit.shutterOpen;
       }
     }
 
     this.renderer.render(this.scene, this.camera);
 
-    // Projeta a borda direita exata (+1.82) do disquete ativo para conectar limpa à ficha da direita!
-    if (this.callbacks.onReticleUpdate && this.units[this.activeIndex]) {
-      const activeObj = this.units[this.activeIndex].group;
-      this.tempProj.set(1.82, 0.06, 0.1).applyMatrix4(activeObj.matrixWorld);
-      this.tempProj.project(this.camera);
+    // Projeta os 8 cantos da caixa do disquete focado para desenhar o Retículo de Rastreio estilo `bizar.ro`!
+    if (this.callbacks.onBoundsUpdate && this.units[this.activeUnitIndex]) {
+      const targetGroup = this.units[this.activeUnitIndex].group;
       const rect = this.container.getBoundingClientRect();
-      const sx = (this.tempProj.x * 0.5 + 0.5) * rect.width;
-      const sy = (-this.tempProj.y * 0.5 + 0.5) * rect.height;
-      this.callbacks.onReticleUpdate({
-        x: sx,
-        y: sy,
-        visible: this.tempProj.z < 1,
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      let valid = true;
+
+      for (const sx of [-1.8, 1.8]) {
+        for (const sy of [-0.08, 0.08]) {
+          for (const sz of [-1.88, 1.88]) {
+            this.cornerVec.set(sx, sy, sz).applyMatrix4(targetGroup.matrixWorld);
+            this.cornerVec.project(this.camera);
+            if (this.cornerVec.z > 1) valid = false;
+            const px = (this.cornerVec.x * 0.5 + 0.5) * rect.width;
+            const py = (-this.cornerVec.y * 0.5 + 0.5) * rect.height;
+            minX = Math.min(minX, px);
+            minY = Math.min(minY, py);
+            maxX = Math.max(maxX, px);
+            maxY = Math.max(maxY, py);
+          }
+        }
+      }
+
+      this.callbacks.onBoundsUpdate({
+        left: minX,
+        top: minY,
+        width: Math.max(40, maxX - minX),
+        height: Math.max(40, maxY - minY),
+        cx: (minX + maxX) * 0.5,
+        cy: (minY + maxY) * 0.5,
+        visible: valid,
       });
     }
 

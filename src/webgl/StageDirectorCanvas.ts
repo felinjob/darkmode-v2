@@ -31,9 +31,8 @@ export class StageDirectorCanvas {
   private handlePointerMove = (e: PointerEvent) => {
     const w = Math.max(window.innerWidth, 1);
     const h = Math.max(window.innerHeight, 1);
-    const centerRatioX = w >= 1024 ? 0.76 : 0.5;
-    const nx = ((e.clientX / w) - centerRatioX) * 2.4;
-    const ny = -((e.clientY / h) - 0.5) * 2.2;
+    const nx = ((e.clientX / w) - 0.5) * 2.2;
+    const ny = -((e.clientY / h) - 0.34) * 2.2;
     this.targetPointer.set(
       THREE.MathUtils.clamp(nx, -1, 1),
       THREE.MathUtils.clamp(ny, -1, 1)
@@ -58,10 +57,9 @@ export class StageDirectorCanvas {
     const drawingH = Math.floor(h * dpr);
     this.act1Material.uniforms.uResolution.value.set(drawingW, drawingH);
 
-    // Posiciona a gota exatamente no centro geométrico do anel Jog-Wheel da coluna direita
-    const aspect = w / Math.max(h, 1);
-    const offsetX = w >= 1024 ? aspect * 0.275 : 0.0;
-    const offsetY = w >= 1024 ? 0.035 : -0.24;
+    // Totem central-superior bem acima da headline (zero toque no texto!)
+    const offsetX = 0.0;
+    const offsetY = w >= 1024 ? 0.25 : 0.24;
     this.act1Material.uniforms.uCenterOffset.value.set(offsetX, offsetY);
   };
 

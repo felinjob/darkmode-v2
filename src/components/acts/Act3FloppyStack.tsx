@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { ACTS, SITE_MANIFEST } from '../../data/siteManifest';
-import { FloppyStackScene, type ProjectedReticle } from '../../webgl/floppy/FloppyStackScene';
+import { FloppyStackScene, type ProjectedBounds } from '../../webgl/floppy/FloppyStackScene';
 import { scrollDirector } from '../../core/scrollDirector';
 
 interface Act3FloppyStackProps {
@@ -11,10 +11,10 @@ interface Act3FloppyStackProps {
 }
 
 /**
- * Ato III · Pilha Física Irregular Full-Bleed de 6 Disquetes 3,5" (Sem Caixas, Zero Colisão Texto/3D).
- * - Os 6 disquetes ficam na metade centro-esquerda da tela; a ficha técnica flutua limpa no terço direito
- *   (`lg:w-[360px]`), conectada ao pino lateral direito do disquete por um fio ortogonal dinâmico
- *   que NUNCA cruza por cima de nenhuma etiqueta nem de nenhum parágrafo!
+ * Ato III · Torre Helicoidal 3D de Disquetes + Retículo Orbital de Rastreio (fiel a `09-luis-bizarro-og.jpg`!).
+ * - Torre contínua atravessando a tela verticalmente no fundo negro profundo (#050608).
+ * - Elipses orbitais tracejadas + colchetes de rastreio 2D projetados travando em tempo real sobre
+ *   o disquete ativo na torre, com ficha técnica limpa na direita.
  */
 export function Act3FloppyStack({
   tourDiskTick = 0,
@@ -28,15 +28,16 @@ export function Act3FloppyStack({
   const sectionRef = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<FloppyStackScene | null>(null);
-  const trackerLineRef = useRef<SVGPathElement | null>(null);
-  const trackerDotRef = useRef<SVGCircleElement | null>(null);
-  const inspectorAnchorRef = useRef<HTMLDivElement | null>(null);
+  const reticleBoxRef = useRef<HTMLDivElement | null>(null);
+  const orbitRingRef = useRef<SVGGElement | null>(null);
+  const connectorRef = useRef<SVGPathElement | null>(null);
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
   const userPinnedRef = useRef(false);
   const lastTourTickRef = useRef(0);
 
   const selectDisk = useCallback(
     (idx: number, manual = true) => {
-      const clamped = (idx + disks.length) % disks.length;
+      const clamped = ((idx % disks.length) + disks.length) % disks.length;
       if (manual) userPinnedRef.current = true;
       setActiveIndex(clamped);
       sceneRef.current?.setActiveIndex(clamped);
@@ -45,38 +46,51 @@ export function Act3FloppyStack({
     [disks.length, onDiskInspect]
   );
 
-  const handleReticleUpdate = useCallback((pos: ProjectedReticle) => {
-    const line = trackerLineRef.current;
-    const dot = trackerDotRef.current;
-    const anchor = inspectorAnchorRef.current;
-    const viewport = viewportRef.current;
-    if (!line || !dot || !anchor || !viewport || window.innerWidth < 1024 || !pos.visible) {
-      if (line) line.style.opacity = '0';
-      if (dot) dot.style.opacity = '0';
+  const handleBoundsUpdate = useCallback((b: ProjectedBounds) => {
+    const box = reticleBoxRef.current;
+    const orbit = orbitRingRef.current;
+    const conn = connectorRef.current;
+    const insp = inspectorRef.current;
+    const vp = viewportRef.current;
+
+    if (!b.visible || !vp) {
+      if (box) box.style.opacity = '0';
+      if (orbit) orbit.style.opacity = '0';
+      if (conn) conn.style.opacity = '0';
       return;
     }
 
-    const vRect = viewport.getBoundingClientRect();
-    const aRect = anchor.getBoundingClientRect();
-    const tx = aRect.left - vRect.left - 12;
-    const ty = aRect.top - vRect.top + 14;
-
-    // Só desenha a linha se o pino 3D estiver à esquerda da ficha (evita linha cruzando o texto durante rotação)
-    if (pos.x >= tx - 16) {
-      line.style.opacity = '0';
-      dot.style.opacity = '0';
-      return;
+    if (box) {
+      box.style.opacity = '1';
+      box.style.transform = `translate3d(${b.left.toFixed(1)}px, ${b.top.toFixed(1)}px, 0)`;
+      box.style.width = `${b.width.toFixed(1)}px`;
+      box.style.height = `${b.height.toFixed(1)}px`;
     }
 
-    const elbowX = pos.x + (tx - pos.x) * 0.55;
-    line.style.opacity = '0.65';
-    dot.style.opacity = '1';
-    dot.setAttribute('cx', pos.x.toFixed(1));
-    dot.setAttribute('cy', pos.y.toFixed(1));
-    line.setAttribute(
-      'd',
-      `M ${pos.x.toFixed(1)} ${pos.y.toFixed(1)} L ${elbowX.toFixed(1)} ${pos.y.toFixed(1)} L ${elbowX.toFixed(1)} ${ty.toFixed(1)} L ${tx.toFixed(1)} ${ty.toFixed(1)}`
-    );
+    if (orbit) {
+      orbit.style.opacity = '1';
+      orbit.setAttribute('transform', `translate(${b.cx.toFixed(1)}, ${b.cy.toFixed(1)})`);
+    }
+
+    if (conn && insp && window.innerWidth >= 1024) {
+      const vRect = vp.getBoundingClientRect();
+      const iRect = insp.getBoundingClientRect();
+      const startX = b.left + b.width;
+      const startY = b.cy;
+      const endX = iRect.left - vRect.left - 10;
+      const endY = iRect.top - vRect.top + 16;
+
+      if (startX < endX - 12) {
+        const midX = startX + (endX - startX) * 0.5;
+        conn.style.opacity = '0.7';
+        conn.setAttribute(
+          'd',
+          `M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${midX.toFixed(1)} ${startY.toFixed(1)} L ${midX.toFixed(1)} ${endY.toFixed(1)} L ${endX.toFixed(1)} ${endY.toFixed(1)}`
+        );
+      } else {
+        conn.style.opacity = '0';
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -92,7 +106,7 @@ export function Act3FloppyStack({
       onHoverDisk: (idx) => {
         if (idx !== null) onDiskHover?.();
       },
-      onReticleUpdate: handleReticleUpdate,
+      onBoundsUpdate: handleBoundsUpdate,
     });
 
     sceneRef.current = stackScene;
@@ -103,7 +117,7 @@ export function Act3FloppyStack({
       stackScene.dispose();
       sceneRef.current = null;
     };
-  }, [disks, onDiskHover, onDiskInspect, handleReticleUpdate]);
+  }, [disks, onDiskHover, onDiskInspect, handleBoundsUpdate]);
 
   useEffect(() => {
     let lastScrollIdx = 0;
@@ -144,47 +158,71 @@ export function Act3FloppyStack({
     <section
       ref={sectionRef}
       id={ACTS[2].id}
-      aria-label="Arquivo Magnético de Disquetes 3,5 polegadas"
-      className="relative h-[260vh] bg-[#0A0B0E]"
+      aria-label="Torre de Disquetes 3,5 polegadas do Laboratório"
+      className="relative h-[280vh] bg-[#050608]"
     >
       <div className="sticky top-0 h-screen w-full overflow-hidden">
-        {/* Halo cromático dinâmico acompanhando a cor da disciplina do disquete ativo! */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 transition-all duration-700"
-          style={{
-            background: `radial-gradient(circle at 42% 54%, ${activeDisk.accentColor}1c 0%, rgba(20,26,38,0.28) 34%, rgba(10,11,14,0) 68%)`,
-          }}
-        />
-
-        {/* Palco 3D Full-Bleed */}
+        {/* Canvas 3D Full-Bleed da Torre de Disquetes */}
         <div ref={viewportRef} className="absolute inset-0 z-10 h-full w-full" />
 
-        {/* Tracker SVG Ortogonal Sem Colisão */}
+        {/* OVERLAY TRACKER 2D ESTILO `09-luis-bizarro-og.jpg`: Elipses Orbitais Tracejadas + Retículo `[ ]` */}
         <svg
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible"
         >
+          <g ref={orbitRingRef} style={{ opacity: 0 }}>
+            <ellipse
+              cx="0"
+              cy="0"
+              rx="255"
+              ry="195"
+              transform="rotate(-18)"
+              fill="none"
+              stroke="rgba(242,240,234,0.16)"
+              strokeWidth="1"
+              strokeDasharray="3 6"
+            />
+            <ellipse
+              cx="0"
+              cy="0"
+              rx="295"
+              ry="225"
+              transform="rotate(14)"
+              fill="none"
+              stroke="rgba(242,240,234,0.09)"
+              strokeWidth="1"
+              strokeDasharray="2 8"
+            />
+          </g>
+
           <path
-            ref={trackerLineRef}
+            ref={connectorRef}
             fill="none"
             stroke={activeDisk.accentColor}
-            strokeWidth="1.2"
-            style={{ opacity: 0 }}
-          />
-          <circle
-            ref={trackerDotRef}
-            r="3.5"
-            fill="#0A0B0E"
-            stroke={activeDisk.accentColor}
-            strokeWidth="1.5"
+            strokeWidth="1"
             style={{ opacity: 0 }}
           />
         </svg>
 
+        {/* Caixa de Rastreio 2D com cantoneiras finas travando sobre o disquete ativo na torre */}
+        <div
+          ref={reticleBoxRef}
+          aria-hidden="true"
+          style={{ opacity: 0 }}
+          className="pointer-events-none absolute left-0 top-0 z-20 border border-[#F2F0EA]/22 will-change-transform"
+        >
+          <span className="absolute -top-1 -left-1 h-2.5 w-2.5 border-t-2 border-l-2 border-[#F2F0EA]" />
+          <span className="absolute -top-1 -right-1 h-2.5 w-2.5 border-t-2 border-r-2 border-[#F2F0EA]" />
+          <span className="absolute -bottom-1 -left-1 h-2.5 w-2.5 border-b-2 border-l-2 border-[#F2F0EA]" />
+          <span className="absolute -bottom-1 -right-1 h-2.5 w-2.5 border-b-2 border-r-2 border-[#F2F0EA]" />
+          <span className="absolute -top-5 left-0 font-mono-tech text-[10px] tracking-wider text-[#F2F0EA] whitespace-nowrap">
+            {activeDisk.serial} · {activeDisk.discipline}
+          </span>
+        </div>
+
         {!webglReady && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <div className="w-64 aspect-[90/94] bg-[#181a20] p-4 shadow-2xl rotate-[-4deg]">
+            <div className="w-64 aspect-[90/94] bg-[#181a20] p-4 shadow-2xl rotate-[-6deg]">
               <div className="h-14 w-32 bg-[#e2e8f2] mx-auto" />
               <div className="mt-8 bg-[#EAE4D6] p-3 text-[#121419]">
                 <div className="font-mono-tech text-[10px] font-bold">{activeDisk.diskNumber}</div>
@@ -194,103 +232,92 @@ export function Act3FloppyStack({
           </div>
         )}
 
-        {/* Layout Assimétrico de 3 Zonas Limpas (Topo-Esq, Base-Esq, Centro-Direita) */}
-        <div className="pointer-events-none relative z-30 mx-auto flex h-full w-full max-w-[1480px] flex-col justify-between px-5 pt-20 pb-9 sm:px-10 lg:px-14">
-          <div className="max-w-[380px]">
+        {/* Interface Periférica Minimalista estilo `bizar.ro` */}
+        <div className="pointer-events-none relative z-30 mx-auto flex h-full w-full max-w-[1480px] flex-col justify-between px-5 pt-20 pb-24 sm:px-10 lg:px-14">
+          {/* Topo esquerdo discreto */}
+          <div className="max-w-[340px]">
+            <span className="font-mono-tech text-[11px] text-[#F2F0EA]/44 block mb-1.5">
+              // arquivo magnético p&amp;d
+            </span>
             <h2
-              className="font-display font-extrabold leading-[0.94] text-[#F2F0EA]"
-              style={{ fontSize: 'clamp(1.9rem, 3.3vw, 3.1rem)' }}
+              className="font-display font-semibold tracking-[-0.03em] leading-[1.0] text-[#F2F0EA]"
+              style={{ fontSize: 'clamp(1.75rem, 3vw, 2.6rem)' }}
             >
-              {SITE_MANIFEST.floppyLab.heading}
+              Torre de{' '}
+              <span className="font-editorial-italic font-normal text-[#E85028]">
+                código aberto.
+              </span>
             </h2>
-            <p className="mt-2.5 max-w-[34ch] text-[14px] leading-[1.58] text-[#F2F0EA]/56">
-              Seis discos físicos empilhados sob gravidade real. Clique em qualquer disco da pilha ou arraste para girar.
-            </p>
           </div>
 
-          {/* Ficha flutuante reservada estritamente à coluna direita em desktop (zero sobreposição com o 3D!) */}
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between my-auto">
-            <div className="hidden lg:block" />
-
+          {/* Direita: Ficha Flutuante em Espaço Limpo */}
+          <div className="flex justify-end my-auto">
             <div
-              ref={inspectorAnchorRef}
-              className="pointer-events-auto lg:w-[350px] xl:w-[380px] pl-5"
-              style={{ borderLeft: `2px solid ${activeDisk.accentColor}` }}
+              ref={inspectorRef}
+              className="pointer-events-auto max-w-[350px] xl:max-w-[380px] rounded-[10px] bg-[#0B0D12]/82 backdrop-blur-md border border-[#F2F0EA]/12 p-6"
             >
-              <div
-                className="font-mono-tech text-[11px] uppercase tracking-[0.16em]"
-                style={{ color: activeDisk.accentColor }}
-              >
-                {activeDisk.diskNumber} · {activeDisk.status}
+              <div className="flex items-center justify-between font-mono-tech text-[10.5px]">
+                <span style={{ color: activeDisk.accentColor }}>{activeDisk.diskNumber}</span>
+                <span className="text-[#F2F0EA]/48">{activeDisk.status}</span>
               </div>
 
-              <h3 className="mt-2 font-display text-2xl xl:text-3xl font-extrabold leading-[1.03] text-[#F2F0EA]">
+              <h3 className="mt-2 font-display text-2xl font-semibold tracking-[-0.03em] leading-[1.06] text-[#F2F0EA]">
                 {activeDisk.title}
               </h3>
 
-              <p className="mt-3.5 text-[14.5px] leading-[1.64] text-[#F2F0EA]/72">
+              <p className="mt-3 text-[14px] leading-[1.62] text-[#F2F0EA]/68">
                 {activeDisk.summary}
               </p>
 
-              <div className="mt-4 flex flex-wrap gap-2 font-mono-tech text-[10.5px]">
+              <div className="mt-4 flex flex-wrap gap-1.5 font-mono-tech text-[10px]">
                 {activeDisk.stack.map((tech) => (
                   <span
                     key={tech}
-                    className="px-2 py-0.5 text-[#F2F0EA]/80"
-                    style={{ backgroundColor: 'rgba(242,240,234,0.06)' }}
+                    className="rounded px-2 py-0.5 text-[#F2F0EA]/78 bg-[#F2F0EA]/[0.06]"
                   >
                     {tech}
                   </span>
                 ))}
               </div>
 
-              <div className="mt-6">
+              <div className="mt-5 pt-4 border-t border-[#F2F0EA]/10 flex items-center justify-between">
                 <a
                   href={activeDisk.repoUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 font-mono-tech text-xs font-medium text-[#F2F0EA] pb-0.5 transition-colors hover:opacity-80"
-                  style={{ borderBottom: `1px solid ${activeDisk.accentColor}` }}
+                  className="inline-flex items-center gap-1.5 font-mono-tech text-xs text-[#F2F0EA] hover:text-[#E85028] transition-colors"
                 >
-                  <span>Abrir código ({SITE_MANIFEST.floppyLab.repoHandle})</span>
+                  <span>{SITE_MANIFEST.floppyLab.repoHandle}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
+
+                <div className="flex items-center gap-1.5">
+                  {disks.map((d, idx) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => selectDisk(idx)}
+                      aria-label={`Selecionar ${d.title}`}
+                      className="p-1 cursor-pointer"
+                    >
+                      <span
+                        className="block h-2 w-2 rounded-full transition-transform"
+                        style={{
+                          backgroundColor: idx === activeIndex ? d.accentColor : 'rgba(242,240,234,0.22)',
+                          transform: idx === activeIndex ? 'scale(1.3)' : 'scale(1)',
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Barra Inferior Horizontal de Seleção dos 6 Disquetes (zero colisão com a pilha 3D!) */}
-          <nav
-            aria-label="Selecionar disquete na pilha"
-            className="pointer-events-auto flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[#F2F0EA]/12 pt-4"
-          >
-            {disks.map((disk, idx) => {
-              const selected = idx === activeIndex;
-              return (
-                <button
-                  key={disk.id}
-                  type="button"
-                  onClick={() => selectDisk(idx)}
-                  className={`flex items-center gap-2 text-left transition-all cursor-pointer ${
-                    selected
-                      ? 'text-[#F2F0EA]'
-                      : 'text-[#F2F0EA]/42 hover:text-[#F2F0EA]/85'
-                  }`}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: selected ? disk.accentColor : 'rgba(242,240,234,0.22)',
-                    }}
-                  />
-                  <span className="font-mono-tech text-[10.5px] opacity-65">0{idx + 1}</span>
-                  <span className="font-display text-sm font-bold tracking-tight">
-                    {disk.title}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+          {/* Canto inferior esquerdo minimalista igual ao rodapé do bizar.ro */}
+          <div className="max-w-[340px] text-xs leading-[1.55] text-[#F2F0EA]/40">
+            Arraste horizontalmente ou verticalmente para orbitar a torre de disquetes 3,5&quot;, ou clique direto em uma mídia.
+          </div>
         </div>
       </div>
     </section>

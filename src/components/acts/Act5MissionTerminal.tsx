@@ -8,9 +8,7 @@ interface Act5MissionTerminalProps {
 }
 
 /**
- * Ato V · O Corte Final — Mesa de Corte Aberta (Sem Card de Formulário).
- * Diagramação direta e crua sobre o fundo obsidiana: chaves horizontais em corte seco,
- * linha única de prompt e disparo imediato.
+ * Ato V · O Corte Final — Mesa de Corte Escura com Tipografia Editorial & Espaço para o Dock Flutuante.
  */
 export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
   const missions = SITE_MANIFEST.terminal.missions;
@@ -49,26 +47,30 @@ export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
     <section
       id={ACTS[4].id}
       aria-label="Contato Direto"
-      className="relative min-h-screen bg-[#0A0B0E] pt-28 pb-12 flex flex-col justify-between"
+      className="relative min-h-screen bg-[#08090C] pt-28 pb-28 flex flex-col justify-between"
     >
-      <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-10 lg:px-16">
-        {/* Título Monumental Assimétrico */}
-        <div className="max-w-[920px]">
+      <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-10 lg:px-14">
+        <div className="max-w-[900px]">
+          <span className="font-mono-tech text-[11px] text-[#E85028] block mb-3">
+            // 05 · fim da fita — linha direta sem intermediários
+          </span>
           <h2
-            className="font-display font-extrabold leading-[0.91] text-[#F2F0EA]"
-            style={{ fontSize: 'clamp(2.8rem, 6.2vw, 5.8rem)' }}
+            className="font-display font-semibold tracking-[-0.04em] leading-[0.94] text-[#F2F0EA]"
+            style={{ fontSize: 'clamp(2.6rem, 5.8vw, 5.2rem)' }}
           >
-            {SITE_MANIFEST.terminal.heading}
+            Qual gargalo nós vamos{' '}
+            <span className="font-editorial-italic font-normal text-[#E85028]">
+              cortar agora?
+            </span>
           </h2>
-          <p className="mt-6 max-w-[50ch] text-[16px] leading-[1.66] text-[#F2F0EA]/58">
+          <p className="mt-5 max-w-[50ch] text-[16px] leading-[1.66] text-[#F2F0EA]/58">
             {SITE_MANIFEST.terminal.subtitle}
           </p>
         </div>
 
-        {/* Chaves Horizontais Abertas Deslocadas à Direita (Zero Box) */}
-        <div className="mt-16 grid grid-cols-1 gap-14 lg:grid-cols-12 items-end">
+        <div className="mt-14 grid grid-cols-1 gap-12 lg:grid-cols-12 items-end">
           <div className="lg:col-start-4 lg:col-span-9">
-            <div className="divide-y divide-[#F2F0EA]/14 border-t border-b border-[#F2F0EA]/14">
+            <div className="divide-y divide-[#F2F0EA]/12 border-t border-b border-[#F2F0EA]/12">
               {missions.map((mission) => {
                 const active = mission.id === selectedMission.id;
                 return (
@@ -76,7 +78,7 @@ export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
                     key={mission.id}
                     type="button"
                     onClick={() => handleSelectMission(mission.id)}
-                    className={`group flex w-full items-baseline justify-between py-5 text-left transition-all cursor-pointer ${
+                    className={`group flex w-full items-baseline justify-between py-4.5 text-left transition-all cursor-pointer ${
                       active ? 'pl-4 text-[#F2F0EA]' : 'text-[#F2F0EA]/42 hover:text-[#F2F0EA]/85'
                     }`}
                   >
@@ -89,26 +91,27 @@ export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
                         {mission.code}
                       </span>
                       <span
-                        className="font-display font-bold tracking-tight"
-                        style={{ fontSize: 'clamp(1.25rem, 2.4vw, 2rem)' }}
+                        className="font-display font-semibold tracking-[-0.02em]"
+                        style={{ fontSize: 'clamp(1.2rem, 2.2vw, 1.85rem)' }}
                       >
                         {mission.label}
                       </span>
                     </span>
                     <span
-                      className={`font-mono-tech text-xs uppercase tracking-widest transition-opacity ${
-                        active ? 'text-[#E85028] opacity-100' : 'opacity-0 group-hover:opacity-40'
+                      className={`rounded-full px-3 py-0.5 font-mono-tech text-[10px] uppercase tracking-widest transition-opacity ${
+                        active
+                          ? 'bg-[#E85028]/15 text-[#E85028] opacity-100'
+                          : 'opacity-0 group-hover:opacity-45'
                       }`}
                     >
-                      Selecionado
+                      Ativo
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Prompt aberto de 1 linha */}
-            <div className="mt-10 flex items-center gap-3 border-b border-[#F2F0EA]/24 pb-3 focus-within:border-[#E85028] transition-colors">
+            <div className="mt-9 flex items-center gap-3 border-b border-[#F2F0EA]/22 pb-3 focus-within:border-[#E85028] transition-colors">
               <span className="font-mono-tech text-sm text-[#E85028] select-none">&gt;</span>
               <input
                 id="mission-context-input"
@@ -121,24 +124,22 @@ export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
               />
             </div>
 
-            {/* Disparo Direto Monumental */}
-            <div className="mt-12 flex flex-wrap items-baseline gap-x-10 gap-y-5">
+            <div className="mt-10 flex flex-wrap items-center gap-6">
               <a
                 href={inquiry.whatsappUrl}
                 target="_blank"
                 rel="noreferrer"
                 onClick={() => onChipClick?.()}
-                className="group inline-flex items-baseline gap-3 font-display font-extrabold text-[#E85028] hover:text-[#F2F0EA] transition-colors"
-                style={{ fontSize: 'clamp(1.5rem, 2.8vw, 2.5rem)' }}
+                className="group inline-flex items-center gap-2.5 rounded-full bg-[#E85028] px-7 py-4 font-display text-base font-semibold text-[#0A0B0E] hover:bg-[#ff663d] transition-colors"
               >
-                <span>Abrir conversa no WhatsApp</span>
-                <ArrowUpRight className="h-6 w-6 self-center transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
+                <span>Iniciar conversa no WhatsApp</span>
+                <ArrowUpRight className="h-4.5 w-4.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </a>
 
               <button
                 type="button"
                 onClick={handleCopyAndEmail}
-                className="inline-flex items-center gap-2 font-mono-tech text-xs uppercase tracking-[0.15em] text-[#F2F0EA]/64 hover:text-[#F2F0EA] border-b border-[#F2F0EA]/25 pb-1 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full border border-[#F2F0EA]/18 px-6 py-4 font-mono-tech text-xs text-[#F2F0EA]/80 hover:border-[#F2F0EA]/50 hover:text-[#F2F0EA] transition-colors cursor-pointer"
               >
                 {copied ? (
                   <>
@@ -146,7 +147,7 @@ export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
                     <span className="text-[#34D399]">Brief copiado · Abrindo e-mail</span>
                   </>
                 ) : (
-                  <span>Ou copiar escopo &amp; enviar por e-mail</span>
+                  <span>Copiar escopo &amp; enviar e-mail</span>
                 )}
               </button>
             </div>
@@ -154,8 +155,7 @@ export function Act5MissionTerminal({ onChipClick }: Act5MissionTerminalProps) {
         </div>
       </div>
 
-      {/* Rodapé Limpo */}
-      <footer className="mx-auto mt-28 w-full max-w-[1440px] px-5 sm:px-10 lg:px-16 hairline-t pt-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between font-mono-tech text-[11px] text-[#F2F0EA]/42">
+      <footer className="mx-auto mt-24 w-full max-w-[1440px] px-5 sm:px-10 lg:px-14 hairline-t pt-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between font-mono-tech text-[11px] text-[#F2F0EA]/42">
         <span>
           {SITE_MANIFEST.brand.domain} — {SITE_MANIFEST.brand.author} · {SITE_MANIFEST.brand.location}
         </span>

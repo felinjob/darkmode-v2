@@ -1,16 +1,12 @@
 /**
- * Íris Magnética de Ferrofluido Negro-Cromo (Ato I -> Ato II).
+ * Lente Iridescente de Metal Líquido + Íris de Túnel Z (inspirada em Adam Perlis + Bonanza Studios).
  *
- * Correções dos bugs visuais detectados em captura real:
- * 1. Tamanho inicial compacto e escultural (raio 0.44 em repouso na coluna direita `uCenterOffset.x = 0.44`):
- *    JAMAIS cobre nenhuma letra do título à esquerda!
- * 2. Material negro-cromo verdadeiro de alto contraste (sem aspecto cinza/marrom lavado):
- *    núcleo profundo #050609 com reflexos nítidos em Cobre (#E85028), Azul Cobalto (#38BDF8) e Cromo (#E2E8F0),
- *    e espinhos de Rosensweig bem definidos na silhueta quando o mouse se aproxima.
- * 3. Abertura limpa de Íris de Câmera (sem artefato de convergência central!):
- *    usamos subtração booleana suave (`smax(dOuterRing, -dInnerHole)`) para abrir um furo circular
- *    perfeitamente limpo no centro da gota conforme `uTunnelZ` avança (0.20 -> 0.92), revelando
- *    o Ato II crescendo lá dentro como através da lente de uma câmera de cinema!
+ * Em repouso (scroll = 0):
+ * - Escultura líquida central-superior compacta (raio 0.27) com dispersão cromática de filme fino
+ *   (laranja-cobre, branco-prata e azul-cobalto igual ao liquid metal do Adam Perlis!) acima do título centralizado.
+ * Ao rolar no Túnel Z (uTunnelZ 0 -> 1):
+ * - Abre-se concentricamente como um portal óptico redondo/quadrado-suave por onde os quadros luminosos
+ *   em matriz de pontos da Bonanza Studios avançam na direção do visitante!
  */
 
 export const FERROFLUID_VERTEX_SHADER = /* glsl */ `
@@ -32,7 +28,7 @@ uniform vec2 uResolution;
 uniform vec2 uPointer;
 uniform float uPointerActive;
 uniform float uScrollVelocity;
-uniform float uTunnelZ;        // 0..1
+uniform float uTunnelZ;
 uniform float uOpacity;
 uniform vec2 uCenterOffset;
 uniform int uMaxSteps;
@@ -43,64 +39,42 @@ mat2 rot2D(float a) {
   return mat2(c, -s, s, c);
 }
 
-// Smooth maximum para subtração booleana líquida (abre a íris no centro sem fechar nunca!)
 float smax(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
   return mix(b, a, h) + k * h * (1.0 - h);
 }
 
-float smin(float a, float b, float k) {
-  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
+float sdRoundBox(vec3 p, vec3 b, float r) {
+  vec3 q = abs(p) - b;
+  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
 float mapFerrofluid(vec3 p) {
-  float breath = sin(uTime * 1.6) * 0.012;
-
-  // Fase do portal: 0 em repouso, 1 quando a íris já se abriu além das bordas do monitor
-  float irisPhase = smoothstep(0.16, 0.94, uTunnelZ);
+  float irisPhase = smoothstep(0.08, 0.94, uTunnelZ);
 
   vec3 q = p;
-  q.xz *= rot2D(uTime * 0.18 + uPointer.x * 0.4);
-  q.yz *= rot2D(sin(uTime * 0.25) * 0.15 - uPointer.y * 0.3);
+  q.xz *= rot2D(uTime * 0.22 + uPointer.x * 0.42);
+  q.yz *= rot2D(sin(uTime * 0.28) * 0.18 - uPointer.y * 0.32);
 
-  // Em repouso: gota compacta centrada dentro do anel Jog-Wheel (raio 0.31 -> zero sobreposição!)
-  // Na travessia: expande externamente até 2.55 enquanto um cilindro líquido abre o centro até 1.98!
-  float outerR = mix(0.31 + breath, 2.55, pow(irisPhase, 1.05));
-  float zSquash = mix(1.0, 2.2, irisPhase);
-  float dOuter = length(vec3(p.xy, p.z * zSquash)) - outerR;
+  // Em repouso: cápsula compacta de metal líquido (raio 0.145 -> zero sobreposição com o título!)
+  float outerSize = mix(0.145, 2.55, pow(irisPhase, 1.08));
+  float dOuter = sdRoundBox(vec3(p.xy, p.z * mix(1.2, 2.2, irisPhase)), vec3(outerSize, outerSize, 0.14), mix(0.08, 0.42, irisPhase));
 
-  // Furo da Íris (começa a abrir suavemente em uTunnelZ = 0.20, limpando 100% o centro!)
-  float holePhase = smoothstep(0.20, 0.92, uTunnelZ);
-  float innerHoleR = mix(-0.18, 1.98, pow(holePhase, 0.95));
-  float holeWave = sin(atan(p.y, p.x) * 6.0 - uTime * 1.1) * 0.035 * holePhase;
-  float dHole = length(p.xy) - (innerHoleR + holeWave);
+  // Subtração limpa do túnel central conforme o scroll avança
+  float holePhase = smoothstep(0.12, 0.90, uTunnelZ);
+  float innerSize = mix(-0.14, 2.02, pow(holePhase, 0.96));
+  vec2 hp = abs(p.xy) - vec2(innerSize);
+  float dHole = length(max(hp, 0.0)) + min(max(hp.x, hp.y), 0.0) - 0.28;
 
-  float d = holePhase > 0.001 ? smax(dOuter, -dHole, 0.14) : dOuter;
+  float d = holePhase > 0.001 ? smax(dOuter, -dHole, 0.11) : dOuter;
 
-  // Espinhos magnéticos nítidos de Rosensweig na silhueta
-  vec3 dir = normalize(p + vec3(0.0001));
-  vec3 fieldDir = normalize(vec3(uPointer.x * 1.2, uPointer.y * 1.2, 0.65));
-  float align = max(0.0, dot(dir, fieldDir));
-  float mag = (0.28 + 0.72 * uPointerActive) * (0.35 + 0.65 * pow(align, 1.6));
-  float velBoost = clamp(uScrollVelocity * 0.55 + irisPhase * 0.25, 0.0, 0.75);
+  // Ondas cromadas suaves de metal líquido (estilo Paper liquid-metal de Adam Perlis)
+  float ripple = sin(q.x * 8.5 + uTime * 1.2) * cos(q.y * 8.0 - uTime * 0.95) * 0.022;
+  float magSpike = pow(max(0.0, 0.5 + 0.5 * sin(q.x * 14.0) * cos(q.y * 14.0) * sin(q.z * 14.0)), 3.0);
+  float fieldGain = (0.25 + 0.75 * uPointerActive + uScrollVelocity * 0.4) * (1.0 - 0.35 * irisPhase);
 
-  vec3 sc = q * 9.5;
-  float wave = sin(sc.x) * cos(sc.y) * sin(sc.z);
-  float wave2 = cos(sc.x * 1.4 - uTime * 0.9) * sin(sc.y * 1.4 + uTime * 0.7) * cos(sc.z * 1.4);
-  float spikes = pow(max(0.0, 0.5 + 0.5 * (wave * 0.65 + wave2 * 0.35)), 3.4);
-
-  float spikeAmp = (0.068 * mag + 0.045 * velBoost) * (1.0 - 0.3 * irisPhase);
-  d -= spikes * spikeAmp;
-
-  // Pequena tensão direcional quando o cursor passa perto em repouso
-  if (uPointerActive > 0.02 && irisPhase < 0.35) {
-    vec3 pullPos = fieldDir * (0.34 + 0.09 * uPointerActive);
-    float dPull = length(p - pullPos) - 0.17 * uPointerActive * (1.0 - irisPhase * 2.5);
-    d = smin(d, dPull, 0.18);
-  }
-
-  return d * 0.75;
+  d -= ripple + magSpike * 0.038 * fieldGain;
+  return d * 0.78;
 }
 
 vec3 calcNormal(vec3 p) {
@@ -114,25 +88,24 @@ vec3 calcNormal(vec3 p) {
   );
 }
 
-// Estúdio negro de altíssimo contraste (preto espelhado real, não cinza fosco!)
-vec3 sampleMirrorChromeStudio(vec3 r) {
-  vec3 env = vec3(0.004, 0.005, 0.008);
+// Reflexão cromática de metal líquido (faixas de interferência cobre/prata/cobalto estilo Adam Perlis)
+vec3 sampleLiquidChrome(vec3 r, float shift) {
+  float band = dot(r, normalize(vec3(0.45, 0.72, 0.52))) * 2.6 + shift;
+  float cR = 0.5 + 0.5 * cos(band * 3.14159 + 0.0);
+  float cG = 0.5 + 0.5 * cos(band * 3.14159 + 0.55);
+  float cB = 0.5 + 0.5 * cos(band * 3.14159 + 1.15);
 
-  // Faixa especular fina Fria/Ciano de monitor broadcast (#38BDF8 / #E2E8F0)
-  vec3 coolStrip = normalize(vec3(-0.58, 0.76, 0.28));
-  float s1 = smoothstep(0.88, 0.985, dot(r, coolStrip));
-  float s1Halo = smoothstep(0.68, 0.92, dot(r, coolStrip));
-  env += vec3(0.90, 0.95, 1.0) * s1 * 1.65;
-  env += vec3(0.14, 0.48, 0.78) * s1Halo * 0.38;
+  vec3 irid = vec3(pow(cR, 2.2), pow(cG, 2.4), pow(cB, 2.0));
+  // Mistura entre obsiana espelhada, prata pura e refração cobre/azul nas bordas de contorno
+  vec3 studioBase = vec3(0.015, 0.018, 0.026);
+  float specTop = smoothstep(0.65, 0.98, dot(r, normalize(vec3(-0.35, 0.82, 0.45))));
+  float specWarm = smoothstep(0.58, 0.96, dot(r, normalize(vec3(0.75, -0.45, 0.48))));
 
-  // Faixa especular fina Cobre/Âmbar de lâmpada de mesa (#E85028 / #D97736)
-  vec3 warmStrip = normalize(vec3(0.76, -0.52, 0.38));
-  float s2 = smoothstep(0.86, 0.98, dot(r, warmStrip));
-  float s2Halo = smoothstep(0.62, 0.90, dot(r, warmStrip));
-  env += vec3(1.0, 0.56, 0.24) * s2 * 1.75;
-  env += vec3(0.91, 0.31, 0.16) * s2Halo * 0.48;
-
-  return env;
+  vec3 col = studioBase;
+  col += irid * 0.68;
+  col += vec3(0.96, 0.97, 1.0) * specTop * 1.35;
+  col += vec3(0.95, 0.36, 0.16) * specWarm * 1.25;
+  return col;
 }
 
 vec2 intersectBoundingSphere(vec3 ro, vec3 rd, float rad) {
@@ -151,15 +124,15 @@ void main() {
   }
 
   vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / min(uResolution.x, uResolution.y);
-  // Em repouso fica encaixado à direita (uCenterOffset.x = 0.46), longe do título;
-  // ao rolar (0.05..0.32), desliza para o centro para abrir a íris da câmera!
-  vec2 shiftedUv = uv - uCenterOffset * (1.0 - smoothstep(0.05, 0.32, uTunnelZ));
+  // Em repouso fica centralizado acima do título (como o totem luminoso da Bonanza Studios!),
+  // descendo suavemente para o eixo central (0,0) conforme o túnel Z abre!
+  vec2 shiftedUv = uv - uCenterOffset * (1.0 - smoothstep(0.02, 0.28, uTunnelZ));
 
   vec3 ro = vec3(0.0, 0.0, 2.65);
   vec3 rd = normalize(vec3(shiftedUv, -1.45));
 
-  float irisPhase = smoothstep(0.16, 0.94, uTunnelZ);
-  float boundRadius = mix(0.68, 2.95, irisPhase);
+  float irisPhase = smoothstep(0.08, 0.94, uTunnelZ);
+  float boundRadius = mix(0.56, 3.35, irisPhase);
   vec2 bounds = intersectBoundingSphere(ro, rd, boundRadius);
 
   if (bounds.y < 0.0) {
@@ -192,24 +165,11 @@ void main() {
   vec3 V = -rd;
   float NdotV = max(dot(N, V), 0.0);
 
-  // Metal líquido negro-espelhado profundo (zero aspecto cinza leitoso!)
-  float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.5);
+  float fresnel = 0.08 + 0.92 * pow(1.0 - NdotV, 3.6);
   vec3 R = reflect(-V, N);
-  vec3 envRefl = sampleMirrorChromeStudio(R);
+  vec3 refl = sampleLiquidChrome(R, fresnel * 0.65);
 
-  vec3 keyDir = normalize(vec3(0.85, -0.52, 0.42));
-  vec3 cyanDir = normalize(vec3(-0.78, 0.72, 0.45));
-
-  float specKey = pow(max(dot(N, normalize(keyDir + V)), 0.0), 96.0);
-  float specCyan = pow(max(dot(N, normalize(cyanDir + V)), 0.0), 110.0);
-
-  float rimCopper = pow(1.0 - NdotV, 3.8) * max(0.0, dot(N, keyDir));
-  float rimCyan = pow(1.0 - NdotV, 4.2) * max(0.0, dot(N, cyanDir));
-
-  vec3 col = vec3(0.008, 0.010, 0.015);
-  col += envRefl * (0.55 + 0.85 * fresnel);
-  col += vec3(0.91, 0.31, 0.16) * (rimCopper * 1.45 + specKey * 1.25);
-  col += vec3(0.22, 0.74, 0.97) * (rimCyan * 0.95 + specCyan * 0.90);
+  vec3 col = vec3(0.01, 0.012, 0.018) + refl * (0.45 + 0.85 * fresnel);
 
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
